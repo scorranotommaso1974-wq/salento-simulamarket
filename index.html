@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Salento SimulaMarket &amp; BancaScuola — Mercato B2B, SDI, Corrispettivi &amp; Home Banking</title>
+  <meta name="theme-color" content="#0f294a" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="topbar-brand">
+      <div class="topbar-logo">🏦</div>
+      <div>
+        <div class="topbar-title" data-i18n="app_title">Salento SimulaMarket &amp; BancaScuola</div>
+        <div class="topbar-sub" data-i18n="app_sub">Marketplace B2B/UE · SDI-Scuola · Corrispettivi RT · Home Banking Parallelo</div>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-group">
+        <button class="lang-btn active" data-lang="IT">🇮🇹 IT</button>
+        <button class="lang-btn" data-lang="EN">🇬🇧 EN</button>
+        <button class="lang-btn" data-lang="ES">🇪🇸 ES</button>
+      </div>
+      <a href="https://contascuola-app.vercel.app/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">📊 ContaScuola ↗</a>
+      <a href="https://hotelscuolaapp.vercel.app/" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">🏨 HotelScuola PMS ↗</a>
+      <button id="btn-refresh" class="btn btn-ghost btn-sm">🔄 Aggiorna</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="status-banner" class="banner banner-warn hidden"></div>
+
+    <!-- ACCESSO CLASSE & SELEZIONE AZIENDA ATTIVA -->
+    <section class="card no-print">
+      <div class="grid-4" style="align-items:end;">
+        <div class="field" style="margin:0;">
+          <label for="inp-classe" data-i18n="lbl_classe">🏫 Codice Classe / Corso Erasmus</label>
+          <input id="inp-classe" type="text" value="SALENTO40" placeholder="Es. SALENTO40 o DEVITI-3A" />
+        </div>
+        <div class="field" style="margin:0;">
+          <label for="inp-studente" data-i18n="lbl_studente">👤 Codice Studente / Team (GDPR)</label>
+          <input id="inp-studente" type="text" value="TEAM-01" placeholder="Es. 3A-07 o TEAM-01" />
+        </div>
+        <div class="field" style="margin:0;">
+          <label for="sel-azienda" data-i18n="lbl_azienda_attiva">🏢 Azienda Attiva (Operi come)</label>
+          <select id="sel-azienda"></select>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="btn-load-class" class="btn btn-navy" style="flex:1;" data-i18n="btn_connect">🔌 Carica Classe</button>
+          <button id="btn-open-new-company" class="btn btn-primary" title="Registra una nuova azienda">➕ Azienda</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SCHEDA IDENTITA FISCALE & BANCARIA AZIENDA ATTIVA -->
+    <section id="company-bar" class="company-bar hidden">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span id="cb-sector-badge" class="badge b-warn">AGRICOLA</span>
+          <strong id="cb-name" style="font-size:1.18rem;">—</strong>
+        </div>
+        <div class="company-meta">
+          <span class="meta-pill">P.IVA: <strong id="cb-piva">—</strong></span>
+          <span class="meta-pill">SDI: <strong id="cb-sdi">—</strong></span>
+          <span class="meta-pill">IBAN: <strong id="cb-iban">—</strong></span>
+          <span class="meta-pill">Fido SBF: <strong id="cb-sbf">—</strong></span>
+        </div>
+      </div>
+      <div class="balance-box">
+        <div style="font-size:0.74rem;opacity:0.85;" data-i18n="lbl_saldo">SALDO CONTO CORRENTE BANCASCUOLA</div>
+        <div class="balance-amount" id="cb-saldo">€ 0,00</div>
+        <div style="font-size:0.73rem;opacity:0.85;" id="cb-sbf-used">Fido SBF utilizzato: € 0,00</div>
+      </div>
+    </section>
+
+    <!-- NAVIGAZIONE 4 AMBIENTI -->
+    <div class="tabs no-print">
+      <button class="tab-btn active" data-tab="market" data-i18n="tab_market">🏪 1. Marketplace B2B &amp; UE</button>
+      <button class="tab-btn" data-tab="sdi" data-i18n="tab_sdi">📡 2. Cassetto SDI &amp; Corrispettivi RT</button>
+      <button class="tab-btn" data-tab="bank" data-i18n="tab_bank">🏦 3. BancaScuola (Home Banking)</button>
+      <button class="tab-btn" data-tab="teacher" data-i18n="tab_teacher">🎓 4. Console Docente</button>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- TAB 1: MARKETPLACE B2B & UE                                      -->
+    <!-- ================================================================ -->
+    <section id="tab-market">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title" data-i18n="mk_title">🏪 Marketplace Filiera Salento &amp; Partner UE</h2>
+            <p class="card-sub" data-i18n="mk_sub">Acquista prodotti/servizi dalle altre aziende della classe (Agri-Hub, Hotel, Partner UE): ogni ordine genera una Fattura Elettronica SDI con numerazione progressiva univoca.</p>
+          </div>
+          <button id="btn-toggle-add-prod" class="btn btn-primary btn-sm">➕ Pubblica un tuo Prodotto / Servizio</button>
+        </div>
+
+        <div id="add-prod-box" class="hidden" style="background:var(--soft);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;">
+          <h3 style="margin:0 0 10px;font-size:0.95rem;">Nuovo articolo nel listino dell'azienda attiva</h3>
+          <div class="grid-4">
+            <div class="field"><label>Titolo prodotto / servizio</label><input id="p-titolo" type="text" placeholder="Es. Olio EVO DOP 5 lt" /></div>
+            <div class="field">
+              <label>Categoria</label>
+              <select id="p-cat">
+                <option value="AGROALIMENTARE">🌾 Agroalimentare Km 0</option>
+                <option value="OSPITALITA">🏨 Ospitalità &amp; Ristorazione</option>
+                <option value="ESPERIENZE">🧭 Esperienze &amp; Transfer</option>
+                <option value="FORNITURE">📦 Forniture &amp; Consulenze</option>
+              </select>
+            </div>
+            <div class="field"><label>Prezzo Netto (€)</label><input id="p-prezzo" type="number" step="0.01" min="0.1" placeholder="58.00" /></div>
+            <div class="field">
+              <label>Aliquota IVA</label>
+              <select id="p-iva">
+                <option value="4">4% (Olio, ortaggi, pane, frutta)</option>
+                <option value="10" selected>10% (Hotel, ristorazione, conserve)</option>
+                <option value="22">22% (Vino, servizi, noleggi, esperienze)</option>
+                <option value="0">0% (Art. 41 Intra-UE / Esente)</option>
+              </select>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button id="btn-save-prod" class="btn btn-primary btn-sm">💾 Pubblica nel Marketplace</button>
+          </div>
+        </div>
+
+        <div id="market-catalog" class="prod-grid"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 2: CASSETTO FISCALE SDI & REGISTRATORE TELEMATICO RT         -->
+    <!-- ================================================================ -->
+    <section id="tab-sdi" class="hidden">
+      <div class="subtabs no-print">
+        <button class="subtab-btn active" data-sub="sdi-fatture">📄 Fatture Elettroniche SDI (B2B)</button>
+        <button class="subtab-btn" data-sub="sdi-rt">🧾 Registratore Telematico &amp; Corrispettivi (B2C)</button>
+        <button class="subtab-btn" data-sub="sdi-iva">🧮 Riepilogo Liquidazione IVA</button>
+      </div>
+
+      <!-- 2A: FATTURE ELETTRONICHE SDI -->
+      <div id="sub-sdi-fatture" class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">📡 Cassetto Fiscale — Fatture Emesse &amp; Ricevute (SDI-Scuola)</h2>
+            <p class="card-sub">Numerazione progressiva atomica per azienda/anno (`FT-2026/0001`, `NC-2026/0001`). Controlla lo stato SDI, visualizza l'XML FatturaPA o registra in Partita Doppia su ContaScuola.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Numero &amp; Data</th>
+                <th>Ruolo</th>
+                <th>Controparte (SDI / P.IVA)</th>
+                <th>Imponibile / IVA / Totale</th>
+                <th>Pagamento &amp; Scadenza</th>
+                <th>Stato SDI</th>
+                <th>Azioni</th>
+              </tr>
+            </thead>
+            <tbody id="sdi-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 2B: REGISTRATORE TELEMATICO CORRISPETTIVI B2C -->
+      <div id="sub-sdi-rt" class="card hidden">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">🧾 Registratore Telematico RT-Scuola (Documenti Commerciali B2C)</h2>
+            <p class="card-sub">Per vendite al dettaglio, bar/ristorante, bottega agricola o clienti privati senza fattura. Numerazione progressiva `DC-2026/0001` e chiusura giornaliera con scorporo IVA automatico.</p>
+          </div>
+          <button id="btn-close-rt" class="btn btn-warn">🌙 Esegui Chiusura Giornaliera RT &amp; Invia Corrispettivi</button>
+        </div>
+
+        <div class="grid-4" style="background:var(--soft);padding:14px;border-radius:12px;border:1px solid var(--border);margin-bottom:14px;align-items:end;">
+          <div class="field" style="margin:0;">
+            <label>Descrizione vendita B2C</label>
+            <input id="rt-desc" type="text" placeholder="Es. Cene degustazione / Vendita olio bottega" />
+          </div>
+          <div class="field" style="margin:0;">
+            <label>Totale Incassato Lordo (€)</label>
+            <input id="rt-lordo" type="number" step="0.01" min="0.5" placeholder="110.00" />
+          </div>
+          <div class="field" style="margin:0;">
+            <label>Aliquota IVA (scorporo)</label>
+            <select id="rt-iva">
+              <option value="4">4% (Prodotti agricoli / pane)</option>
+              <option value="10" selected>10% (Ristorazione / Hotel / Conserve)</option>
+              <option value="22">22% (Vino / Bar / Esperienze)</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label>Mezzo di Incasso</label>
+            <select id="rt-mezzo">
+              <option value="CARTA_POS">💳 Carta / POS (comm. 1,2%)</option>
+              <option value="CONTANTI">💵 Contanti in cassa</option>
+            </select>
+          </div>
+        </div>
+        <div style="margin-bottom:14px;">
+          <button id="btn-emit-corr" class="btn btn-primary">🧾 Emetti Documento Commerciale Progressivo</button>
+        </div>
+        <div id="rt-last-pd" class="pd-hint hidden" style="margin-bottom:12px;font-size:0.84rem;padding:10px;"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Progressivo</th>
+                <th>Data</th>
+                <th>Descrizione</th>
+                <th>Incasso</th>
+                <th>Lordo</th>
+                <th>Imponibile / IVA</th>
+                <th>Stato RT</th>
+              </tr>
+            </thead>
+            <tbody id="rt-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 2C: LIQUIDAZIONE IVA -->
+      <div id="sub-sdi-iva" class="card hidden">
+        <h2 class="card-title">🧮 Prospetto Liquidazione IVA dell'Azienda Attiva</h2>
+        <p class="card-sub">Aggregazione automatica da Fatture SDI Emesse (escluse scartate), Corrispettivi RT e Fatture SDI Ricevute.</p>
+        <div id="iva-summary-grid" class="grid-4" style="margin-top:12px;"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 3: BANCASCUOLA — HOME BANKING PARALLELO                      -->
+    <!-- ================================================================ -->
+    <section id="tab-bank" class="hidden">
+      <div class="subtabs no-print">
+        <button class="subtab-btn active" data-bsub="bank-ec">📑 Estratto Conto &amp; Riconciliazione PD</button>
+        <button class="subtab-btn" data-bsub="bank-sepa">💸 Bonifico SEPA &amp; Versamento Cassa</button>
+        <button class="subtab-btn" data-bsub="bank-sdd">🔁 Mandati SDD (ex RID)</button>
+        <button class="subtab-btn" data-bsub="bank-riba">📄 Portafoglio Ri.Ba. (Dopo Incasso / SBF)</button>
+      </div>
+
+      <!-- 3A: ESTRATTO CONTO -->
+      <div id="bsub-bank-ec" class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">📑 Estratto Conto BancaScuola</h2>
+            <p class="card-sub">Ricorda la regola della Partita Doppia: l'<strong>Avere bancario</strong> (accredito) corrisponde al <strong>Dare di Banca c/c</strong> in contabilità aziendale, e viceversa!</p>
+          </div>
+          <button onclick="window.print()" class="btn btn-outline btn-sm no-print">🖨️ Stampa Estratto Conto</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Data Valuta</th>
+                <th>Strumento</th>
+                <th>Controparte &amp; Causale</th>
+                <th>Dare Banca (-)</th>
+                <th>Avere Banca (+)</th>
+                <th>Saldo</th>
+              </tr>
+            </thead>
+            <tbody id="bank-ec-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3B: BONIFICO SEPA & VERSAMENTO CASSA -->
+      <div id="bsub-bank-sepa" class="card hidden">
+        <div class="grid-2">
+          <div>
+            <h3 style="margin:0 0 8px;">💸 Disponi Bonifico SEPA (Commissione € 1,50)</h3>
+            <div class="field">
+              <label>Paga una Fattura Passiva Aperta (opzionale)</label>
+              <select id="sepa-doc"><option value="">— Bonifico libero su IBAN —</option></select>
+            </div>
+            <div class="field">
+              <label>Beneficiario (Azienda / IBAN)</label>
+              <select id="sepa-ben"></select>
+            </div>
+            <div class="field"><label>Importo (€)</label><input id="sepa-imp" type="number" step="0.01" min="0.01" /></div>
+            <div class="field"><label>Causale</label><input id="sepa-caus" type="text" placeholder="Es. Saldo fattura FT-2026/0001" /></div>
+            <button id="btn-send-sepa" class="btn btn-primary">💸 Invia Bonifico SEPA</button>
+          </div>
+          <div style="border-left:1px solid var(--border);padding-left:16px;">
+            <h3 style="margin:0 0 8px;">💵 Versamento Contanti da Cassa Corrispettivi</h3>
+            <p class="card-sub" style="margin-bottom:10px;">Versa sul tuo conto corrente BancaScuola il contante incassato in cassa dai clienti B2C.</p>
+            <div class="field"><label>Importo Contanti da Versare (€)</label><input id="cash-imp" type="number" step="0.01" min="1" placeholder="250.00" /></div>
+            <div class="field"><label>Causale</label><input id="cash-caus" type="text" value="Versamento incassi contanti corrispettivi" /></div>
+            <button id="btn-cash-dep" class="btn btn-navy">🏦 Registra Versamento in Banca</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3C: MANDATI SDD (ex RID) -->
+      <div id="bsub-bank-sdd" class="card hidden">
+        <h3 style="margin:0 0 6px;">🔁 Mandati di Addebito Diretto SDD (ex RID)</h3>
+        <p class="card-sub" style="margin-bottom:12px;">Ideali per forniture ricorrenti tra aziende agricole e hotel o utenze/canoni mensili: l'addebito avviene automaticamente sul c/c a scadenza.</p>
+        <div class="grid-4" style="background:var(--soft);padding:12px;border-radius:12px;border:1px solid var(--border);margin-bottom:14px;align-items:end;">
+          <div class="field" style="margin:0;"><label>Fornitore Creditore</label><select id="sdd-cred"></select></div>
+          <div class="field" style="margin:0;"><label>Oggetto / Riferimento</label><input id="sdd-rif" type="text" placeholder="Es. Fornitura settimanale ortaggi" /></div>
+          <div class="field" style="margin:0;"><label>Importo Periodico (€)</label><input id="sdd-imp" type="number" step="0.01" min="1" placeholder="320.00" /></div>
+          <button id="btn-add-sdd" class="btn btn-primary">✍️ Attiva Mandato SDD</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Riferimento</th><th>Creditore</th><th>Debitore</th><th>Importo</th><th>Scadenza</th><th>Stato</th><th>Azione</th></tr>
+            </thead>
+            <tbody id="sdd-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 3D: PORTAFOGLIO RI.BA. -->
+      <div id="bsub-bank-riba" class="card hidden">
+        <h3 style="margin:0 0 6px;">📄 Portafoglio Ricevute Bancarie (Ri.Ba. 30 / 60 gg)</h3>
+        <p class="card-sub" style="margin-bottom:12px;">Quando una fattura è emessa con pagamento <strong>Ri.Ba. 30/60 gg</strong>, compare automaticamente qui. Il venditore può attendere il <em>Dopo Incasso</em> oppure chiedere l'<strong>Anticipo SBF (Salvo Buon Fine)</strong> sul proprio castelletto per avere subito liquidità!</p>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Riferimento</th><th>Creditore</th><th>Debitore</th><th>Importo</th><th>Scadenza</th><th>Modalità &amp; Stato</th><th>Azioni Bancarie</th></tr>
+            </thead>
+            <tbody id="riba-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 4: CONSOLE DOCENTE                                           -->
+    <!-- ================================================================ -->
+    <section id="tab-teacher" class="hidden">
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">🎓 Console Docente — Regia Mercato, Scadenze &amp; Banca Centrale</h2>
+            <p class="card-sub">Popola l'ecosistema Salento + Partner UE in 1 clic, simula il trascorrere di 30 giorni per far maturare SDD e Ri.Ba. in classe, o controlla tutte le aziende e l'IVA.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input id="doc-pin" type="password" value="2026" placeholder="PIN Docente (2026)" style="width:140px;" />
+            <button id="btn-seed-demo" class="btn btn-primary btn-sm">🌱 Crea 4 Aziende Demo Salento + UE</button>
+            <button id="btn-adv-30" class="btn btn-warn btn-sm">⏩ Avanza 30 Giorni (Scadenze SDD/Ri.Ba.)</button>
+          </div>
+        </div>
+
+        <div id="doc-kpis" class="grid-4" style="margin-bottom:14px;"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Azienda &amp; Settore</th>
+                <th>Studente / Team</th>
+                <th>P.IVA &amp; Codice SDI</th>
+                <th>IBAN BancaScuola</th>
+                <th>Saldo c/c</th>
+                <th>Fido SBF Usato</th>
+                <th>Azione Docente</th>
+              </tr>
+            </thead>
+            <tbody id="doc-companies-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODALE DINAMICA (NUOVA AZIENDA / ORDINE / XML FATTURAPA) -->
+  <div id="modal-backdrop" class="modal-backdrop hidden">
+    <div id="modal-box" class="modal-box"></div>
+  </div>
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
