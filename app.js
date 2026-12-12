@@ -371,7 +371,10 @@ function renderSdiTable() {
     const counterName = isSeller ? d.destinatario_nome : d.emittente_nome;
     const counterSdi = isSeller ? d.destinatario_sdi : d.emittente_sdi;
     const counterPiva = isSeller ? d.destinatario_piva : d.emittente_piva;
-    const canPaySepa = !isSeller && d.stato_sdi === 'CONSEGNATA' && d.tipo_doc === 'TD01';
+    const hasActiveRiba = state.strumenti.some(
+      (s) => s.tipo === 'RIBA' && s.documento_id === d.id && ['IN_PORTAFOGLIO', 'ANTICIPATA_SBF', 'REGOLATA'].includes(s.stato)
+    );
+    const canPaySepa = !isSeller && !hasActiveRiba && d.stato_sdi === 'CONSEGNATA' && d.tipo_doc === 'TD01';
     const canCreditNote = isSeller && d.tipo_doc === 'TD01' && d.stato_sdi !== 'SCARTATA';
 
     return `
@@ -396,17 +399,74 @@ function renderSdiTable() {
         </td>
         <td>
           ${sdiBadge(d.stato_sdi)}
+          ${hasActiveRiba && d.stato_sdi !== 'PAGATA' ? '<div style="font-size:0.72rem;color:var(--info);margin-top:3px;">📄 Gestita via Portafoglio Ri.Ba.</div>' : ''}
           ${d.motivo_scarto ? `<div style="font-size:0.72rem;color:var(--err);margin-top:3px;">${esc(d.motivo_scarto)}</div>` : ''}
         </td>
         <td style="white-space:nowrap;">
           <button class="btn btn-outline btn-sm" onclick="viewXmlModal('${d.id}')">📄 XML &amp; PD</button>
-          ${canPaySepa ? `<button class="btn btn-primary btn-sm" onclick="quickPaySepa('${d.id}')">💸 Paga SEPA</button>` : ''}
+          ${d.stato_sdi !== 'SCARTATA' ? `<button class="btn btn-navy btn-sm" onclick="openPushContaScuolaModal('SDI','${d.id}','${esc(d.numero_formattato)}')">📤 ContaScuola</button>` : ''}
+          ${canPaySepa ? `<button class="btn btn-primary btn-sm" onclick="quickPaySepa('${d.id}', this)">💸 Paga SEPA</button>` : ''}
           ${canCreditNote ? `<button class="btn btn-outline btn-sm" onclick="issueCreditNote('${d.id}')">↩️ NC</button>` : ''}
         </td>
       </tr>
     `;
   }).join('');
 }
+
+window.openPushContaScuolaModal = function (sourceType, sourceId, docLabel) {
+  const az = getActiveCompany();
+  if (!az) return showToast('Seleziona prima la tua azienda attiva.');
+  const savedCls = localStorage.getItem('sim_cs_classe') || 'DEVITI-3A';
+  const savedStud = localStorage.getItem('sim_cs_studente') || (state.codiceStudente !== 'TEAM-01' ? state.codiceStudente : '3A-07');
+
+  openModal(`
+    <h2 style="margin:0 0 6px;">📤 Invia nella Coda Prima Nota di ContaScuola</h2>
+    <p class="card-sub" style="margin-bottom:12px;">
+      Documento: <strong>${esc(docLabel)}</strong> · Azienda: <strong>${esc(az.ragione_sociale)}</strong>.<br/>
+      Apparirà subito nella sezione <strong>🏨🏦 Documenti dal PMS &amp; SimulaMarket</strong> in Prima Nota su ContaScuola!
+    </p>
+    <div class="grid-2">
+      <div class="field">
+        <label>Codice Classe ContaScuola</label>
+        <input id="cs-push-cls" type="text" value="${esc(savedCls)}" placeholder="Es. DEVITI-3A" />
+      </div>
+      <div class="field">
+        <label>Codice Studente ContaScuola</label>
+        <input id="cs-push-stud" type="text" value="${esc(savedStud)}" placeholder="Es. 3A-07" />
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+      <button class="btn btn-outline" onclick="closeModal()">Annulla</button>
+      <button class="btn btn-primary" id="btn-confirm-cs-push">📤 Invia in Coda ContaScuola</button>
+    </div>
+  `);
+
+  document.getElementById('btn-confirm-cs-push').addEventListener('click', async () => {
+    const btn = document.getElementById('btn-confirm-cs-push');
+    const csClasse = (document.getElementById('cs-push-cls').value || '').trim().toUpperCase();
+    const csStudente = (document.getElementById('cs-push-stud').value || '').trim().toUpperCase();
+    if (!csClasse || !csStudente) return showToast('⚠️ Inserisci Codice Classe e Codice Studente ContaScuola.');
+    localStorage.setItem('sim_cs_classe', csClasse);
+    localStorage.setItem('sim_cs_studente', csStudente);
+    btn.disabled = true;
+    btn.textContent = '⏳ Invio...';
+    try {
+      const res = await api('push_to_contascuola', {
+        cs_classe: csClasse,
+        cs_studente: csStudente,
+        source_type: sourceType,
+        source_id: sourceId,
+        azienda_id: az.id
+      });
+      closeModal();
+      showToast(`✅ ${res.numero_documento} inviato in Coda Prima Nota di ContaScuola (${csStudente} · ${csClasse})!`);
+    } catch (err) {
+      showToast('❌ ' + err.message);
+      btn.disabled = false;
+      btn.textContent = '📤 Invia in Coda ContaScuola';
+    }
+  });
+};
 
 window.viewXmlModal = function (docId) {
   const d = state.documenti.find((x) => x.id === docId);
@@ -468,21 +528,29 @@ ${righeXml}
     </div>
     <pre class="xml-box">${esc(xml)}</pre>
     <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
-      <a href="https://contascuola-app.vercel.app/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">📊 Registra su ContaScuola ↗</a>
+      ${d.stato_sdi !== 'SCARTATA' ? `<button class="btn btn-navy btn-sm" onclick="openPushContaScuolaModal('SDI','${d.id}','${esc(d.numero_formattato)}')">📤 Invia in Coda ContaScuola</button>` : ''}
+      <a href="https://contascuola-app.vercel.app/" target="_blank" rel="noopener" class="btn btn-primary btn-sm">📊 Apri ContaScuola ↗</a>
       <button class="btn btn-outline btn-sm" onclick="closeModal()">Chiudi</button>
     </div>
   `);
 };
 
-window.quickPaySepa = async function (docId) {
+let __payBusy = false;
+window.quickPaySepa = async function (docId, btnEl) {
+  if (__payBusy) return;
   const az = getActiveCompany();
   if (!az) return;
+  __payBusy = true;
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ Pagamento...'; }
   try {
     await api('bank_bonifico', { ordinante_id: az.id, documento_id: docId });
     showToast('✅ Bonifico SEPA eseguito! Fattura saldata e registrata su Estratto Conto.');
-    loadWorkspace();
+    await loadWorkspace();
   } catch (err) {
     showToast('❌ ' + err.message);
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = '💸 Paga SEPA'; }
+  } finally {
+    __payBusy = false;
   }
 };
 
@@ -519,7 +587,10 @@ function renderRtTable() {
       <td><span class="badge ${c.mezzo_incasso === 'CARTA_POS' ? 'b-info' : 'b-ok'}">${c.mezzo_incasso === 'CARTA_POS' ? '💳 POS' : '💵 Contanti'}</span></td>
       <td><strong>${eur(c.totale_lordo)}</strong></td>
       <td>Imp: ${eur(c.imponibile)} · IVA ${c.aliquota_iva}%: ${eur(c.iva)}</td>
-      <td>${c.trasmesso_ade ? `<span class="badge b-ok">✅ Trasmesso (${esc(c.chiusura_rt_id)})</span>` : '<span class="badge b-warn">⏳ In cassa (aperto)</span>'}</td>
+      <td>
+        ${c.trasmesso_ade ? `<span class="badge b-ok">✅ Trasmesso (${esc(c.chiusura_rt_id)})</span>` : '<span class="badge b-warn">⏳ In cassa (aperto)</span>'}
+        <div style="margin-top:4px;"><button class="btn btn-outline btn-sm" onclick="openPushContaScuolaModal('RT','${c.id}','${esc(c.numero_formattato)}')">📤 ContaScuola</button></div>
+      </td>
     </tr>
   `).join('');
 }
@@ -569,6 +640,9 @@ function renderBankEc() {
         <strong>${esc(m.controparte)}</strong>
         <div style="font-size:0.78rem;color:var(--muted);">${esc(m.causale)}</div>
         ${m.suggerimento_pd ? `<div class="pd-hint">📊 PD: ${esc(m.suggerimento_pd)}</div>` : ''}
+        <div class="no-print" style="margin-top:5px;">
+          <button class="btn btn-outline btn-sm" onclick="openPushContaScuolaModal('MOVIMENTO','${m.id}','${esc(m.tipo_strumento + ' ' + (m.documento_ref || ''))}')">📤 Invia in Coda ContaScuola</button>
+        </div>
       </td>
       <td style="color:var(--err);font-weight:700;white-space:nowrap;">${m.segno === 'DARE' ? '- ' + eur(m.importo) : ''}</td>
       <td style="color:var(--ok);font-weight:700;white-space:nowrap;">${m.segno === 'AVERE' ? '+ ' + eur(m.importo) : ''}</td>
@@ -584,7 +658,13 @@ function renderBankSepaForm() {
   const sddCred = document.getElementById('sdd-cred');
   if (!az) return;
 
-  const openPassive = state.documenti.filter((d) => d.destinatario_id === az.id && d.stato_sdi === 'CONSEGNATA' && d.tipo_doc === 'TD01');
+  const openPassive = state.documenti.filter((d) => {
+    if (d.destinatario_id !== az.id || d.stato_sdi !== 'CONSEGNATA' || d.tipo_doc !== 'TD01') return false;
+    const hasRiba = state.strumenti.some(
+      (s) => s.tipo === 'RIBA' && s.documento_id === d.id && ['IN_PORTAFOGLIO', 'ANTICIPATA_SBF', 'REGOLATA'].includes(s.stato)
+    );
+    return !hasRiba;
+  });
   docSel.innerHTML = '<option value="">— Bonifico libero su IBAN —</option>' + openPassive
     .map((d) => `<option value="${d.id}" data-ben="${d.emittente_id}" data-imp="${d.totale_documento}" data-num="${esc(d.numero_formattato)}">${esc(d.numero_formattato)} · ${esc(d.emittente_nome)} (${eur(d.totale_documento)})</option>`)
     .join('');
@@ -891,8 +971,13 @@ document.getElementById('sepa-doc').addEventListener('change', (e) => {
 });
 
 document.getElementById('btn-send-sepa').addEventListener('click', async () => {
+  if (__payBusy) return;
   const az = getActiveCompany();
   if (!az) return;
+  const btn = document.getElementById('btn-send-sepa');
+  __payBusy = true;
+  btn.disabled = true;
+  btn.textContent = '⏳ Invio bonifico...';
   try {
     await api('bank_bonifico', {
       ordinante_id: az.id,
@@ -901,11 +986,17 @@ document.getElementById('btn-send-sepa').addEventListener('click', async () => {
       importo: Number(document.getElementById('sepa-imp').value),
       causale: document.getElementById('sepa-caus').value
     });
+    document.getElementById('sepa-doc').value = '';
     document.getElementById('sepa-imp').value = '';
+    document.getElementById('sepa-caus').value = '';
     showToast('✅ Bonifico SEPA eseguito!');
-    loadWorkspace();
+    await loadWorkspace();
   } catch (err) {
     showToast('❌ ' + err.message);
+  } finally {
+    __payBusy = false;
+    btn.disabled = false;
+    btn.textContent = '💸 Invia Bonifico SEPA';
   }
 });
 

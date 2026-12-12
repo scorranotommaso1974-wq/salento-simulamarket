@@ -624,7 +624,7 @@ module.exports = async function handler(req, res) {
     }
 
     // ------------------------------------------------------------------
-    // 8. BANCASCUOLA — BONIFICO SEPA (PAGAMENTO FATTURA O LIBERO)
+    // 8. BANCASCUOLA — BONIFICO SEPA (PAGAMENTO FATTURA O LIBERO, ANTI-DOPPIO PAGAMENTO)
     // ------------------------------------------------------------------
     if (action === 'bank_bonifico') {
       const ordinante = await getCompanyById(cfg, body.ordinante_id);
@@ -639,22 +639,71 @@ module.exports = async function handler(req, res) {
         const dRows = await sbFetch(cfg, 'sim_sdi_documenti', 'GET', `id=eq.${encodeURIComponent(body.documento_id)}&limit=1`);
         doc = dRows && dRows[0];
         if (!doc) return res.status(404).json({ error: 'Fattura non trovata.' });
-        if (doc.stato_sdi === 'PAGATA') return res.status(400).json({ error: 'Questa fattura risulta già pagata.' });
+        if (doc.destinatario_id !== ordinante.id) {
+          return res.status(403).json({ error: 'Solo il destinatario della fattura può disporne il saldo.' });
+        }
+        if (doc.stato_sdi === 'PAGATA') return res.status(409).json({ error: '🔒 Blocco anti-doppio pagamento: questa fattura risulta già pagata.' });
         if (doc.stato_sdi === 'SCARTATA') return res.status(400).json({ error: 'Impossibile pagare una fattura scartata dallo SDI.' });
         beneficiario = await getCompanyById(cfg, doc.emittente_id);
         importo = round2(doc.totale_documento);
         causale = causale || `Saldo fattura ${doc.numero_formattato}`;
       } else if (body.beneficiario_id) {
         beneficiario = await getCompanyById(cfg, body.beneficiario_id);
+        // Controllo anti-doppio pagamento anche su bonifico libero che cita una fattura (es. FT-2026/0001)
+        const mRef = causale.match(/\b(FT-\d{4}\/\d{4})\b/i);
+        if (mRef && beneficiario) {
+          const refNum = mRef[1].toUpperCase();
+          const matchDocs = await sbFetch(
+            cfg,
+            'sim_sdi_documenti',
+            'GET',
+            `emittente_id=eq.${beneficiario.id}&destinatario_id=eq.${ordinante.id}&numero_formattato=eq.${encodeURIComponent(refNum)}&limit=1`
+          );
+          if (matchDocs && matchDocs[0]) {
+            doc = matchDocs[0];
+            if (doc.stato_sdi === 'PAGATA') {
+              return res.status(409).json({ error: `🔒 Blocco anti-doppio pagamento: la fattura ${refNum} risulta già saldata!` });
+            }
+          }
+        }
       }
 
       if (!beneficiario) return res.status(404).json({ error: 'Azienda beneficiaria non trovata.' });
       if (beneficiario.id === ordinante.id) return res.status(400).json({ error: 'Non puoi fare un bonifico a te stesso.' });
       if (importo <= 0) return res.status(400).json({ error: 'Importo bonifico non valido.' });
 
+      // Se la fattura ha già una Ri.Ba. attiva/regolata, impedisce il doppio pagamento via SEPA
+      if (doc) {
+        const ribas = await sbFetch(
+          cfg,
+          'sim_banca_strumenti',
+          'GET',
+          `documento_id=eq.${doc.id}&tipo=eq.RIBA&stato=in.(IN_PORTAFOGLIO,ANTICIPATA_SBF,REGOLATA)&limit=1`
+        );
+        if (ribas && ribas.length) {
+          return res.status(409).json({
+            error: `🔒 Questa fattura (${doc.numero_formattato}) è già gestita tramite Ri.Ba. (${ribas[0].stato}): usa la scheda Portafoglio Ri.Ba. per evitarne il doppio pagamento.`
+          });
+        }
+      }
+
       const comm = 1.50;
       if (Number(ordinante.saldo_disponibile) < round2(importo + comm)) {
         return res.status(400).json({ error: `Saldo disponibile insufficiente (€ ${Number(ordinante.saldo_disponibile).toFixed(2)}). Servono € ${(importo + comm).toFixed(2)}.` });
+      }
+
+      // LOCK ATOMICO PRIMA DI MUOVERE I SOLDI: blocca matematicamente qualsiasi doppio clic simultaneo
+      if (doc) {
+        const locked = await sbFetch(
+          cfg,
+          'sim_sdi_documenti',
+          'PATCH',
+          `id=eq.${doc.id}&stato_sdi=in.(CONSEGNATA,ACCETTATA,INSOLUTA)`,
+          { stato_sdi: 'PAGATA', pagata_il: new Date().toISOString() }
+        );
+        if (!locked || !locked.length) {
+          return res.status(409).json({ error: `🔒 Blocco anti-doppio pagamento: la fattura ${doc.numero_formattato} è già stata saldata!` });
+        }
       }
 
       const freshOrd = await postBankMovement(cfg, ordinante, {
@@ -685,14 +734,7 @@ module.exports = async function handler(req, res) {
         suggerimento_pd: `Banca c/c € ${importo.toFixed(2)} (D) | Crediti v/clienti € ${importo.toFixed(2)} (A)`
       });
 
-      if (doc) {
-        await sbFetch(cfg, 'sim_sdi_documenti', 'PATCH', `id=eq.${doc.id}`, {
-          stato_sdi: 'PAGATA',
-          pagata_il: new Date().toISOString()
-        });
-      }
-
-      return res.status(200).json({ ok: true, importo, commissione: comm });
+      return res.status(200).json({ ok: true, importo, commissione: comm, numero_formattato: doc ? doc.numero_formattato : null });
     }
 
     // ------------------------------------------------------------------
@@ -773,10 +815,21 @@ module.exports = async function handler(req, res) {
       const imp = round2(s.importo);
 
       if (op === 'anticipate_sbf') {
-        if (s.stato !== 'IN_PORTAFOGLIO') return res.status(400).json({ error: 'Solo una Ri.Ba. in portafoglio può essere anticipata SBF.' });
+        if (s.stato !== 'IN_PORTAFOGLIO') return res.status(409).json({ error: 'Solo una Ri.Ba. in portafoglio può essere anticipata SBF.' });
         const fidoResiduo = round2(Number(cred.fido_sbf) - Number(cred.fido_sbf_usato));
         if (fidoResiduo < imp) {
           return res.status(400).json({ error: `Castelletto/Fido SBF insufficiente (disponibile € ${fidoResiduo.toFixed(2)}).` });
+        }
+        // LOCK ATOMICO PRIMA DELL'ACCREDITO SBF
+        const lockedSbf = await sbFetch(
+          cfg,
+          'sim_banca_strumenti',
+          'PATCH',
+          `id=eq.${s.id}&stato=eq.IN_PORTAFOGLIO`,
+          { modalita_riba: 'SBF_ANTICIPATA', anticipata_sbf: true, stato: 'ANTICIPATA_SBF' }
+        );
+        if (!lockedSbf || !lockedSbf.length) {
+          return res.status(409).json({ error: '🔒 Questa Ri.Ba. risulta già anticipata o chiusa.' });
         }
         const commIncasso = 4.50;
         const interessi = round2(imp * 0.008); // ~0,8% forfait didattico 30/60gg
@@ -799,20 +852,27 @@ module.exports = async function handler(req, res) {
           documento_ref: s.riferimento,
           suggerimento_pd: `Commissioni bancarie € ${commIncasso.toFixed(2)} (D) + Interessi passivi bancari € ${interessi.toFixed(2)} (D) | Banca c/c € ${round2(commIncasso + interessi).toFixed(2)} (A)`
         });
-        await sbFetch(cfg, 'sim_banca_strumenti', 'PATCH', `id=eq.${s.id}`, {
-          modalita_riba: 'SBF_ANTICIPATA',
-          anticipata_sbf: true,
-          stato: 'ANTICIPATA_SBF'
-        });
         return res.status(200).json({ ok: true, stato: 'ANTICIPATA_SBF', commissioni: commIncasso, interessi });
       }
 
       if (op === 'settle_riba') {
         if (!['IN_PORTAFOGLIO', 'ANTICIPATA_SBF'].includes(s.stato)) {
-          return res.status(400).json({ error: 'Questa Ri.Ba. è già stata chiusa.' });
+          return res.status(409).json({ error: '🔒 Questa Ri.Ba. è già stata chiusa.' });
         }
         const forceInsoluto = Boolean(body.force_insoluto);
         const canPay = !forceInsoluto && Number(deb.saldo_disponibile) >= imp;
+
+        // LOCK ATOMICO PRIMA DEL REGOLAMENTO/INSOLUTO
+        const lockedRiba = await sbFetch(
+          cfg,
+          'sim_banca_strumenti',
+          'PATCH',
+          `id=eq.${s.id}&stato=in.(IN_PORTAFOGLIO,ANTICIPATA_SBF)`,
+          { stato: canPay ? 'REGOLATA' : 'INSOLUTA' }
+        );
+        if (!lockedRiba || !lockedRiba.length) {
+          return res.status(409).json({ error: '🔒 Blocco anti-doppio regolamento: questa Ri.Ba. è già stata chiusa.' });
+        }
 
         if (canPay) {
           await postBankMovement(cfg, deb, {
@@ -825,7 +885,6 @@ module.exports = async function handler(req, res) {
             suggerimento_pd: `Debiti v/fornitori € ${imp.toFixed(2)} (D) | Banca c/c € ${imp.toFixed(2)} (A)`
           });
           if (s.anticipata_sbf) {
-            // Chiude il castelletto SBF senza ri-accreditare (già anticipata!)
             await sbFetch(cfg, 'sim_aziende', 'PATCH', `id=eq.${cred.id}`, {
               fido_sbf_usato: Math.max(0, round2(Number(cred.fido_sbf_usato) - imp))
             });
@@ -863,7 +922,6 @@ module.exports = async function handler(req, res) {
               suggerimento_pd: `Commissioni bancarie € ${comm.toFixed(2)} (D) | Banca c/c € ${comm.toFixed(2)} (A)`
             });
           }
-          await sbFetch(cfg, 'sim_banca_strumenti', 'PATCH', `id=eq.${s.id}`, { stato: 'REGOLATA' });
           if (s.documento_id) {
             await sbFetch(cfg, 'sim_sdi_documenti', 'PATCH', `id=eq.${s.documento_id}`, { stato_sdi: 'PAGATA', pagata_il: new Date().toISOString() });
           }
@@ -1165,6 +1223,113 @@ module.exports = async function handler(req, res) {
         });
       }
       return res.status(200).json({ ok: true });
+    }
+
+    // ------------------------------------------------------------------
+    // 15. PONTE DIRETTO VERSO CODA PRIMA NOTA DI CONTASCUOLA
+    // ------------------------------------------------------------------
+    if (action === 'push_to_contascuola') {
+      const csClasse = cleanCode(body.cs_classe);
+      const csStudente = cleanCode(body.cs_studente);
+      if (!csClasse || !csStudente) {
+        return res.status(400).json({ error: 'Inserisci Codice Classe e Codice Studente di ContaScuola (es. DEVITI-3A e 3A-07).' });
+      }
+      const sourceType = String(body.source_type || 'SDI').toUpperCase();
+      const sourceId = String(body.source_id || '').trim();
+      const activeAz = body.azienda_id ? await getCompanyById(cfg, body.azienda_id) : null;
+      const csUrl = (process.env.CONTASCUOLA_API_URL || 'https://contascuola-app.vercel.app/api/db').trim();
+
+      let documento = null;
+
+      if (sourceType === 'SDI') {
+        const rows = await sbFetch(cfg, 'sim_sdi_documenti', 'GET', `id=eq.${encodeURIComponent(sourceId)}&limit=1`);
+        const d = rows && rows[0];
+        if (!d) return res.status(404).json({ error: 'Documento SDI non trovato.' });
+        if (d.stato_sdi === 'SCARTATA') return res.status(400).json({ error: 'Una fattura scartata dallo SDI non può essere inviata in Prima Nota.' });
+
+        const isSeller = activeAz ? d.emittente_id === activeAz.id : true;
+        const firstRow = Array.isArray(d.righe) && d.righe[0] ? d.righe[0] : {};
+        const aliq = d.regime_speciale === 'ART41_UE'
+          ? 0
+          : (firstRow.aliquota_iva !== undefined ? Number(firstRow.aliquota_iva) : (Number(d.imponibile_totale) > 0 ? Math.round((Number(d.iva_totale) / Number(d.imponibile_totale)) * 100) : 10));
+
+        documento = {
+          nome_resort: activeAz ? activeAz.ragione_sociale : (isSeller ? d.emittente_nome : d.destinatario_nome),
+          direzione: isSeller ? 'ATTIVO' : 'PASSIVO',
+          reparto: d.regime_speciale === 'ART41_UE' ? 'SimulaMarket UE' : 'SimulaMarket SDI',
+          tipo_documento: d.tipo_doc === 'TD04' ? 'Nota di Credito SDI' : (isSeller ? 'Fattura Emessa SDI' : 'Fattura Acquisto SDI'),
+          numero_documento: d.numero_formattato,
+          data_documento: d.data_emissione,
+          controparte: isSeller ? d.destinatario_nome : d.emittente_nome,
+          descrizione: `[${d.modalita_pagamento}${d.regime_speciale ? ' · ' + d.regime_speciale : ''}] ${firstRow.descrizione || 'Fornitura SimulaMarket'}`,
+          aliquota_iva: aliq,
+          imponibile: round2(d.imponibile_totale),
+          iva: round2(d.iva_totale),
+          escluso_art15: 0,
+          totale_documento: round2(d.totale_documento)
+        };
+      } else if (sourceType === 'RT') {
+        const rows = await sbFetch(cfg, 'sim_corrispettivi', 'GET', `id=eq.${encodeURIComponent(sourceId)}&limit=1`);
+        const c = rows && rows[0];
+        if (!c) return res.status(404).json({ error: 'Corrispettivo non trovato.' });
+        documento = {
+          nome_resort: activeAz ? activeAz.ragione_sociale : 'Azienda SimulaMarket',
+          direzione: 'ATTIVO',
+          reparto: 'Corrispettivi RT',
+          tipo_documento: 'Corrispettivi B2C (RT)',
+          numero_documento: c.chiusura_rt_id || c.numero_formattato,
+          data_documento: c.data_operazione,
+          controparte: 'Clienti Corrispettivi B2C',
+          descrizione: `[${c.mezzo_incasso}] ${c.descrizione} (${c.numero_formattato})`,
+          aliquota_iva: Number(c.aliquota_iva) || 10,
+          imponibile: round2(c.imponibile),
+          iva: round2(c.iva),
+          escluso_art15: 0,
+          totale_documento: round2(c.totale_lordo)
+        };
+      } else if (sourceType === 'MOVIMENTO') {
+        const rows = await sbFetch(cfg, 'sim_banca_movimenti', 'GET', `id=eq.${encodeURIComponent(sourceId)}&limit=1`);
+        const m = rows && rows[0];
+        if (!m) return res.status(404).json({ error: 'Movimento bancario non trovato.' });
+        documento = {
+          nome_resort: activeAz ? activeAz.ragione_sociale : 'BancaScuola',
+          direzione: m.segno === 'AVERE' ? 'ATTIVO' : 'PASSIVO',
+          reparto: 'BancaScuola',
+          tipo_documento: `Banca: ${m.tipo_strumento}`,
+          numero_documento: m.documento_ref || `BNK-${String(m.id).slice(0, 6).toUpperCase()}`,
+          data_documento: m.data_valuta,
+          controparte: m.controparte || 'BancaScuola',
+          descrizione: `${m.causale}${m.suggerimento_pd ? ' | PD: ' + m.suggerimento_pd : ''}`.slice(0, 300),
+          aliquota_iva: 0,
+          imponibile: round2(m.importo),
+          iva: 0,
+          escluso_art15: 0,
+          totale_documento: round2(m.importo)
+        };
+      } else {
+        return res.status(400).json({ error: 'Tipo documento non supportato.' });
+      }
+
+      const csRes = await fetch(csUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'pms_push_documento',
+          codice_classe: csClasse,
+          codice_studente: csStudente,
+          documento
+        })
+      });
+      const csData = await csRes.json().catch(() => ({}));
+      if (!csRes.ok) {
+        return res.status(502).json({ error: 'Errore invio a ContaScuola: ' + (csData.error || `HTTP ${csRes.status}`) });
+      }
+      return res.status(200).json({
+        ok: true,
+        cs_classe: csClasse,
+        cs_studente: csStudente,
+        numero_documento: documento.numero_documento
+      });
     }
 
     return res.status(400).json({ error: `Azione non riconosciuta: ${action}` });
