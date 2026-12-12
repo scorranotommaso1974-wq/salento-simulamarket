@@ -934,14 +934,12 @@ module.exports = async function handler(req, res) {
     }
 
     // ------------------------------------------------------------------
-    // 12. DOCENTE — POPOLA 4 AZIENDE DEMO SALENTO + PARTNER UE ERASMUS
+    // 12. DOCENTE — POPOLA 8 AZIENDE DEMO SALENTO + PARTNER UE ERASMUS
     // ------------------------------------------------------------------
     if (action === 'teacher_seed_demo') {
       if (!isTeacher) return res.status(401).json({ error: 'PIN Docente non valido (predefinito: 2026).' });
-      const existing = await sbFetch(cfg, 'sim_aziende', 'GET', `codice_classe=eq.${encodeURIComponent(codiceClasse)}`);
-      if (existing && existing.length >= 3) {
-        return res.status(200).json({ ok: true, message: 'Aziende demo già presenti in questa classe.', count: existing.length });
-      }
+      const existing = await sbFetch(cfg, 'sim_aziende', 'GET', `codice_classe=eq.${encodeURIComponent(codiceClasse)}`) || [];
+      const existingNames = new Set(existing.map((a) => String(a.ragione_sociale || '').toLowerCase()));
 
       const defs = [
         {
@@ -952,6 +950,24 @@ module.exports = async function handler(req, res) {
             { titolo: 'Patata Sieglinde di Taviano (Cassetta 10 kg)', categoria: 'AGROALIMENTARE', unita: 'cass', prezzo: 14.00, iva: 4 },
             { titolo: 'Confettura Fico d’India Agropia (Box 12 vasetti)', categoria: 'AGROALIMENTARE', unita: 'box', prezzo: 42.00, iva: 10 },
             { titolo: 'Esperienza Guidata Raccolta & Degustazione (Gruppo)', categoria: 'ESPERIENZE', unita: 'gruppo', prezzo: 180.00, iva: 22 }
+          ]
+        },
+        {
+          ragione_sociale: 'Frantoio & Cantina Cooperativa Terre d’Otranto',
+          settore: 'AGRICOLA', paese: 'IT', saldo: 22000, stud: 'AGR-02',
+          prodotti: [
+            { titolo: 'Olio EVO Novello Molito a Freddo (Box 6 bottiglie 0,75 lt)', categoria: 'AGROALIMENTARE', unita: 'box', prezzo: 72.00, iva: 4 },
+            { titolo: 'Negramaro IGP Salento (Cartone 6 bottiglie)', categoria: 'AGROALIMENTARE', unita: 'cart', prezzo: 54.00, iva: 22 },
+            { titolo: 'Rosato del Salento IGP (Cartone 6 bottiglie)', categoria: 'AGROALIMENTARE', unita: 'cart', prezzo: 48.00, iva: 22 }
+          ]
+        },
+        {
+          ragione_sociale: 'Forno & Caseificio Contadino del Salento',
+          settore: 'AGRICOLA', paese: 'IT', saldo: 16000, stud: 'AGR-03',
+          prodotti: [
+            { titolo: 'Friselle di Grano Senatore Cappelli (Confezione 10 kg)', categoria: 'AGROALIMENTARE', unita: 'conf', prezzo: 34.00, iva: 4 },
+            { titolo: 'Taralli Artigianali all’Olio EVO (Box 20 buste)', categoria: 'AGROALIMENTARE', unita: 'box', prezzo: 46.00, iva: 10 },
+            { titolo: 'Caciocavallo & Ricotta Forte Salentina (Fornitura Hotel)', categoria: 'AGROALIMENTARE', unita: 'lotto', prezzo: 85.00, iva: 4 }
           ]
         },
         {
@@ -966,8 +982,17 @@ module.exports = async function handler(req, res) {
           ragione_sociale: 'Resort Costa Ionica — Vivosa Lab (Ugento)',
           settore: 'HOTEL', paese: 'IT', saldo: 35000, stud: 'HTL-02',
           prodotti: [
+            { titolo: 'Soggiorno Family Suite — Formula Quiete (3 notti)', categoria: 'OSPITALITA', unita: 'pacch', prezzo: 690.00, iva: 10 },
+            { titolo: 'Sala Meeting Aziendale + Coffee Break Km 0', categoria: 'OSPITALITA', unita: 'giorno', prezzo: 310.00, iva: 10 }
+          ]
+        },
+        {
+          ragione_sociale: 'Salento Slow Travel & NCC S.r.l.',
+          settore: 'COMMERCIALE', paese: 'IT', saldo: 20000, stud: 'COM-01',
+          prodotti: [
             { titolo: 'Transfer NCC Privato Concierge (Giornata Tour Salento)', categoria: 'ESPERIENZE', unita: 'giorno', prezzo: 95.00, iva: 10 },
-            { titolo: 'Soggiorno Family Suite — Formula Quiete (3 notti)', categoria: 'OSPITALITA', unita: 'pacch', prezzo: 690.00, iva: 10 }
+            { titolo: 'Noleggio SUV Familiare Rent-a-Car (Consegna in Hotel)', categoria: 'ESPERIENZE', unita: 'giorno', prezzo: 68.00, iva: 22 },
+            { titolo: 'Noleggio 4 E-Bike Assistite per Via dei Sensi', categoria: 'ESPERIENZE', unita: 'giorno', prezzo: 96.00, iva: 22 }
           ]
         },
         {
@@ -977,11 +1002,20 @@ module.exports = async function handler(req, res) {
             { titolo: 'Cessione Intra-UE Box Agrumi & Mandorle di Valencia (Art. 41)', categoria: 'AGROALIMENTARE', unita: 'pallet', prezzo: 320.00, iva: 0 },
             { titolo: 'Consulenza Marketing Turistico Internazionale (UE)', categoria: 'FORNITURE', unita: 'servizio', prezzo: 450.00, iva: 0 }
           ]
+        },
+        {
+          ragione_sociale: 'Valletta Med Hospitality & Tours Ltd (Malta)',
+          settore: 'PARTNER_UE', paese: 'MT', saldo: 26000, stud: 'EU-MT01',
+          prodotti: [
+            { titolo: 'Pacchetto Incoming Scambio Erasmus VET Malta (Art. 41 UE)', categoria: 'OSPITALITA', unita: 'gruppo', prezzo: 540.00, iva: 0 },
+            { titolo: 'Servizi Promozione Turismo Sostenibile Mediterraneo (UE)', categoria: 'FORNITURE', unita: 'servizio', prezzo: 380.00, iva: 0 }
+          ]
         }
       ];
 
       const createdAll = [];
       for (const d of defs) {
+        if (existingNames.has(d.ragione_sociale.toLowerCase())) continue;
         const p_iva = buildPiva(d.paese);
         const codice_sdi = buildSdiCode(d.settore, d.paese);
         const iban = buildIban(d.paese);
@@ -1030,7 +1064,13 @@ module.exports = async function handler(req, res) {
         }
       }
 
-      return res.status(200).json({ ok: true, created: createdAll.length });
+      return res.status(200).json({
+        ok: true,
+        created: createdAll.length,
+        message: createdAll.length
+          ? `🌱 Aggiunte ${createdAll.length} nuove aziende fac-simile Salento + UE con i relativi prodotti!`
+          : 'Tutte le 8 aziende demo Salento + UE sono già presenti in questa classe.'
+      });
     }
 
     // ------------------------------------------------------------------

@@ -225,7 +225,7 @@ function renderMarketplace() {
   if (!state.aziende.length) {
     wrap.innerHTML = `
       <div class="banner banner-warn" style="grid-column:1/-1;">
-        🌱 Questa classe (<strong>${esc(state.codiceClasse)}</strong>) non ha ancora aziende. Clicca <strong>➕ Azienda</strong> qui in alto oppure vai in <strong>🎓 4. Console Docente → 🌱 Crea 4 Aziende Demo Salento + UE</strong> per iniziare subito!
+        🌱 Questa classe (<strong>${esc(state.codiceClasse)}</strong>) non ha ancora aziende. Clicca <strong>➕ Azienda</strong> qui in alto oppure vai in <strong>🎓 4. Console Docente → 🌱 Crea 8 Aziende Demo Salento + UE</strong> per iniziare subito!
       </div>`;
     return;
   }
