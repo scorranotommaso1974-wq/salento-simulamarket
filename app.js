@@ -1060,6 +1060,7 @@ document.getElementById('btn-adv-30').addEventListener('click', async () => {
 // ============================================================================
 // AGENTE IA: MARKET INTELLIGENCE & BUSINESS PLANNER (HUMAN-IN-THE-LOOP)
 // ============================================================================
+const fmtEur = eur;
 let lastAgentReport = null;
 
 async function runBusinessPlannerAgent() {
