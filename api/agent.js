@@ -54,8 +54,8 @@ function analyzeEcosystem(aziende, catalogo, documenti, corrispettivi) {
     byCat[k] += 1;
   });
 
-  const fattureAttive = documenti.filter((d) => d.tipo_doc === 'FT' && d.stato_sdi !== 'SCARTATA');
-  const totFatturatoSdi = round2(fattureAttive.reduce((s, d) => s + Number(d.totale_imponibile || 0), 0));
+  const fattureAttive = documenti.filter((d) => (d.tipo_doc === 'TD01' || d.tipo_doc === 'TD24') && d.stato_sdi !== 'SCARTATA');
+  const totFatturatoSdi = round2(fattureAttive.reduce((s, d) => s + Number(d.imponibile_totale || 0), 0));
   const totB2c = round2(corrispettivi.reduce((s, c) => s + Number(c.imponibile || 0), 0));
   const avgOrder = fattureAttive.length ? round2(totFatturatoSdi / fattureAttive.length) : 0;
 
@@ -370,10 +370,10 @@ module.exports = async function handler(req, res) {
 
     // Legge dal vivo il microsistema economico della classe su Supabase
     const [aziende, catalogo, documenti, corrispettivi] = await Promise.all([
-      sbFetch(cfg, 'sim_aziende', `codice_classe=eq.${encodeURIComponent(codiceClasse)}&select=id,ragione_sociale,settore,paese,saldo_banca`),
+      sbFetch(cfg, 'sim_aziende', `codice_classe=eq.${encodeURIComponent(codiceClasse)}&select=id,ragione_sociale,settore,paese,saldo_contabile`),
       sbFetch(cfg, 'sim_catalogo', `codice_classe=eq.${encodeURIComponent(codiceClasse)}&select=id,azienda_id,titolo,categoria,prezzo_netto,aliquota_iva`),
-      sbFetch(cfg, 'sim_sdi_documenti', `codice_classe=eq.${encodeURIComponent(codiceClasse)}&select=id,tipo_doc,stato_sdi,totale_imponibile,totale_documento`),
-      sbFetch(cfg, 'sim_corrispettivi', `codice_classe=eq.${encodeURIComponent(codiceClasse)}&select=id,imponibile,totale`)
+      sbFetch(cfg, 'sim_sdi_documenti', `codice_classe=eq.${encodeURIComponent(codiceClasse)}&select=id,tipo_doc,stato_sdi,imponibile_totale,totale_documento`),
+      sbFetch(cfg, 'sim_corrispettivi', `codice_classe=eq.${encodeURIComponent(codiceClasse)}&select=id,imponibile,totale_lordo`)
     ]);
 
     const stats = analyzeEcosystem(aziende, catalogo, documenti, corrispettivi);
