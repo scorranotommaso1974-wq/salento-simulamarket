@@ -811,14 +811,16 @@ document.querySelectorAll('.lang-btn').forEach((b) => {
   });
 });
 
-document.querySelectorAll('.tab-btn').forEach((b) => {
-  b.addEventListener('click', () => {
-    document.querySelectorAll('.tab-btn').forEach((x) => x.classList.remove('active'));
-    b.classList.add('active');
-    ['market', 'sdi', 'bank', 'teacher'].forEach((t) => {
-      document.getElementById('tab-' + t).classList.toggle('hidden', t !== b.dataset.tab);
-    });
+function activateMainTab(tabName) {
+  document.querySelectorAll('.tab-btn').forEach((x) => x.classList.toggle('active', x.dataset.tab === tabName));
+  ['market', 'sdi', 'bank', 'teacher', 'agent'].forEach((t) => {
+    const el = document.getElementById('tab-' + t);
+    if (el) el.classList.toggle('hidden', t !== tabName);
   });
+}
+
+document.querySelectorAll('.tab-btn').forEach((b) => {
+  b.addEventListener('click', () => activateMainTab(b.dataset.tab));
 });
 
 document.querySelectorAll('[data-sub]').forEach((b) => {
@@ -1055,10 +1057,263 @@ document.getElementById('btn-adv-30').addEventListener('click', async () => {
   }
 });
 
+// ============================================================================
+// AGENTE IA: MARKET INTELLIGENCE & BUSINESS PLANNER (HUMAN-IN-THE-LOOP)
+// ============================================================================
+let lastAgentReport = null;
+
+async function runBusinessPlannerAgent() {
+  const btn = document.getElementById('btn-run-agent');
+  const st = document.getElementById('agent-status');
+  const cls = (document.getElementById('inp-classe').value || state.codiceClasse || 'SALENTO40').trim().toUpperCase();
+  const focus = document.getElementById('ag-focus').value || 'all';
+  const budget = Number(document.getElementById('ag-budget').value) || 25000;
+  const note = (document.getElementById('ag-note').value || '').trim();
+
+  btn.disabled = true;
+  btn.textContent = '⏳ Analisi mercato live...';
+  st.className = 'banner banner-warn';
+  st.textContent = `🤖 L'Agente IA sta leggendo le aziende, i listini, le fatture SDI e i corrispettivi reali della classe ${cls} per individuare i vuoti di mercato...`;
+  st.classList.remove('hidden');
+
+  try {
+    const res = await fetch('/api/agent', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ codice_classe: cls, focus, budget, note_studente: note })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Errore Agente IA');
+    lastAgentReport = data;
+    renderAgentReport(data);
+    st.className = 'banner banner-ok';
+    st.innerHTML = `✅ <strong>Analisi completata su ${esc(cls)}</strong> (${esc(data.engine || 'AI')}) · ${esc(data.sintesi_mercato)}`;
+  } catch (err) {
+    st.className = 'banner banner-err';
+    st.textContent = '❌ ' + err.message;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🚀 Analizza Mercato & Genera 3 Idee';
+  }
+}
+
+function renderAgentReport(data) {
+  const s = data.stats || {};
+  const radar = document.getElementById('agent-radar');
+  radar.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+      <strong style="color:#1e3a8a;">📡 Radar Microsistema Economico — Classe ${esc(data.codice_classe)}</strong>
+      <span class="badge b-ok">${s.tot_aziende || 0} Aziende · ${s.tot_prodotti || 0} Prodotti · ${s.tot_fatture_sdi || 0} Fatture SDI</span>
+    </div>
+    <div class="grid-4" style="margin-bottom:10px;">
+      <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center;">
+        <div style="font-size:0.75rem;color:var(--muted);">Aziende per Settore</div>
+        <div style="font-size:0.84rem;font-weight:800;margin-top:3px;">🌾 ${s.settori?.AGRICOLA || 0} · 🏨 ${s.settori?.HOTEL || 0} · 🏪 ${s.settori?.COMMERCIALE || 0} · 🇪🇺 ${s.settori?.PARTNER_UE || 0}</div>
+      </div>
+      <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center;">
+        <div style="font-size:0.75rem;color:var(--muted);">Fatturato B2B (SDI)</div>
+        <div style="font-size:0.95rem;font-weight:800;color:#15803d;margin-top:3px;">${fmtEur(s.fatturato_sdi_netto || 0)}</div>
+      </div>
+      <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center;">
+        <div style="font-size:0.75rem;color:var(--muted);">Corrispettivi B2C (RT)</div>
+        <div style="font-size:0.95rem;font-weight:800;color:#1d4ed8;margin-top:3px;">${fmtEur(s.corrispettivi_b2c_netto || 0)}</div>
+      </div>
+      <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:9px;text-align:center;">
+        <div style="font-size:0.75rem;color:var(--muted);">Ordine Medio SDI</div>
+        <div style="font-size:0.95rem;font-weight:800;color:#b45309;margin-top:3px;">${fmtEur(s.ordine_medio_sdi || 0)}</div>
+      </div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;font-size:0.82rem;">
+      <div style="background:#fffbeb;border:1px solid #fcd34d;border-radius:10px;padding:9px 11px;">
+        <strong style="color:#92400e;">🎯 Vuoti di Mercato rilevati (Market Gaps):</strong>
+        <ul style="margin:5px 0 0;padding-left:18px;">${(s.market_gaps || []).map((g) => `<li>${esc(g)}</li>`).join('')}</ul>
+      </div>
+      <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:9px 11px;">
+        <strong style="color:#166534;">🌿 Cultivar Storiche Agri-Hub ancora valorizzabili:</strong>
+        <ul style="margin:5px 0 0;padding-left:18px;">${(s.cultivar_libere || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+      </div>
+    </div>
+  `;
+
+  const resEl = document.getElementById('agent-results');
+  resEl.innerHTML = (data.idee || []).map((idea, idx) => `
+    <div class="card" style="border:1.5px solid #c7d2fe;margin-bottom:14px;background:#ffffff;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
+        <div>
+          <span class="badge b-ok">PROPOSTA #${idx + 1} · ${esc(idea.settore)} (${esc(idea.paese)})</span>
+          <span class="badge b-warn">${esc(idea.forma_giuridica)} · Capitale ${fmtEur(idea.capitale_suggerito)}</span>
+          <h3 style="margin:6px 0 2px;color:#1e3a8a;">${esc(idea.titolo)}</h3>
+          <div style="font-size:0.86rem;font-weight:700;color:#0f766e;">🏢 ${esc(idea.ragione_sociale)}</div>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" style="background:#4f46e5;" onclick="openAdoptIdeaModal(${idx})">✨ Adotta &amp; Crea su SimulaMarket</button>
+          <button class="btn btn-outline btn-sm" onclick="downloadBusinessPlanDoc(${idx})">📄 Scarica Business Plan (.doc)</button>
+          <a href="https://contascuola-app.vercel.app/lab_atto_dividendi.html" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🏛️ Atto Costitutivo ↗</a>
+        </div>
+      </div>
+
+      <p style="background:#eef2ff;border-radius:9px;padding:9px 11px;font-size:0.85rem;margin:0 0 10px;color:#312e81;">
+        <strong>💡 Perché vince nel mercato della tua classe:</strong> ${esc(idea.perche_vince)}
+      </p>
+
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;font-size:0.82rem;margin-bottom:10px;">
+        <div style="background:var(--soft);border:1px solid var(--border);border-radius:10px;padding:10px;">
+          <strong style="color:#1e3a8a;">🧩 Mini Business Model Canvas</strong>
+          <div style="margin-top:5px;"><strong>Target:</strong> ${esc(idea.canvas.target)}</div>
+          <div><strong>Valore:</strong> ${esc(idea.canvas.valore)}</div>
+          <div><strong>Canali:</strong> ${esc(idea.canvas.canali)}</div>
+          <div><strong>Ricavi:</strong> ${esc(idea.canvas.ricavi)}</div>
+        </div>
+        <div style="background:var(--soft);border:1px solid var(--border);border-radius:10px;padding:10px;">
+          <strong style="color:#0f766e;">⚖️ Analisi SWOT</strong>
+          <div style="margin-top:5px;"><strong>S (Forza):</strong> ${esc(idea.swot.s)}</div>
+          <div><strong>W (Debolezza):</strong> ${esc(idea.swot.w)}</div>
+          <div><strong>O (Opportunità):</strong> ${esc(idea.swot.o)}</div>
+          <div><strong>T (Minacce):</strong> ${esc(idea.swot.t)}</div>
+        </div>
+        <div style="background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:10px;">
+          <strong style="color:#166534;">📐 Stima Break-Even Point (BEP)</strong>
+          <div style="margin-top:5px;">Costi Fissi annui: <strong>${fmtEur(idea.bep.costi_fissi_annui)}</strong></div>
+          <div>Prezzo medio: <strong>${fmtEur(idea.bep.prezzo_medio)}</strong> · Costo var.: <strong>${fmtEur(idea.bep.costo_variabile)}</strong></div>
+          <div>Margine Contribuzione: <strong>${fmtEur(idea.bep.margine_contribuzione)} / unità</strong></div>
+          <div style="margin-top:4px;color:#14532d;font-weight:800;">🎯 Pareggio: ${Number(idea.bep.qta_pareggio).toLocaleString('it-IT')} unità (${fmtEur(idea.bep.fatturato_pareggio)})</div>
+        </div>
+      </div>
+
+      <div style="background:#f8fafc;border:1px dashed var(--border);border-radius:9px;padding:8px 11px;font-size:0.82rem;">
+        <strong>📦 Prodotti/Servizi pronti da pubblicare (aliquote IVA D.P.R. 633/1972):</strong>
+        ${(idea.prodotti_pronti || []).map((p) => `<span class="meta-pill" style="display:inline-block;margin:4px 6px 0 0;background:#fff;border:1px solid #cbd5e1;color:#0f172a;">${esc(p.titolo)} — <strong>${fmtEur(p.prezzo_netto)}</strong> + IVA <strong>${p.aliquota_iva}%</strong> / ${esc(p.unita_misura)}</span>`).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+window.openAdoptIdeaModal = function openAdoptIdeaModal(idx) {
+  const idea = lastAgentReport?.idee?.[idx];
+  if (!idea) return;
+  const p1 = idea.prodotti_pronti?.[0] || { titolo: 'Prodotto 1', categoria: 'AGROALIMENTARE', prezzo_netto: 25, aliquota_iva: 4, unita_misura: 'pz' };
+  const p2 = idea.prodotti_pronti?.[1] || { titolo: 'Prodotto 2', categoria: 'AGROALIMENTARE', prezzo_netto: 40, aliquota_iva: 10, unita_misura: 'pz' };
+  openModal(`
+    <h2 style="margin:0 0 6px;">✨ Approva &amp; Crea Azienda da Business Idea (Human-in-the-Loop)</h2>
+    <p class="card-sub" style="margin-bottom:10px;">L'Agente IA ha precompilato i dati: controlla, personalizza se vuoi la ragione sociale, il capitale e i 2 prodotti con relative aliquote IVA di legge, poi conferma!</p>
+    <div class="field"><label>Ragione Sociale</label><input id="ad-nome" type="text" value="${esc(idea.ragione_sociale)}" /></div>
+    <div class="grid-3">
+      <div class="field">
+        <label>Settore</label>
+        <select id="ad-sett">
+          <option value="AGRICOLA" ${idea.settore === 'AGRICOLA' ? 'selected' : ''}>🌾 Azienda Agricola</option>
+          <option value="HOTEL" ${idea.settore === 'HOTEL' ? 'selected' : ''}>🏨 Hotel / Agriturismo</option>
+          <option value="COMMERCIALE" ${idea.settore === 'COMMERCIALE' ? 'selected' : ''}>🏪 Commerciale / Servizi</option>
+          <option value="PARTNER_UE" ${idea.settore === 'PARTNER_UE' ? 'selected' : ''}>🇪🇺 Partner UE Erasmus</option>
+        </select>
+      </div>
+      <div class="field"><label>Paese (2 lettere)</label><input id="ad-paese" type="text" maxlength="2" value="${esc(idea.paese || 'IT')}" /></div>
+      <div class="field"><label>Capitale / Saldo Iniziale (€)</label><input id="ad-saldo" type="number" min="1000" value="${idea.capitale_suggerito || 25000}" /></div>
+    </div>
+    <div style="background:var(--soft);border:1px solid var(--border);border-radius:10px;padding:10px;margin:8px 0;">
+      <strong style="font-size:0.84rem;">📦 Primi 2 Prodotti da pubblicare nel Marketplace:</strong>
+      <div class="grid-3" style="margin-top:6px;">
+        <div class="field" style="margin:0;"><label>Prodotto 1</label><input id="ad-p1-t" type="text" value="${esc(p1.titolo)}" /></div>
+        <div class="field" style="margin:0;"><label>Prezzo Netto (€)</label><input id="ad-p1-p" type="number" step="0.01" value="${p1.prezzo_netto}" /></div>
+        <div class="field" style="margin:0;"><label>IVA % (Legge)</label><input id="ad-p1-i" type="number" value="${p1.aliquota_iva}" /></div>
+      </div>
+      <div class="grid-3" style="margin-top:6px;">
+        <div class="field" style="margin:0;"><label>Prodotto 2</label><input id="ad-p2-t" type="text" value="${esc(p2.titolo)}" /></div>
+        <div class="field" style="margin:0;"><label>Prezzo Netto (€)</label><input id="ad-p2-p" type="number" step="0.01" value="${p2.prezzo_netto}" /></div>
+        <div class="field" style="margin:0;"><label>IVA % (Legge)</label><input id="ad-p2-i" type="number" value="${p2.aliquota_iva}" /></div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px;">
+      <button class="btn btn-outline" onclick="closeModal()">Annulla</button>
+      <button class="btn btn-primary" id="btn-adopt-confirm">✅ Approva, Crea Azienda &amp; Pubblica Listino</button>
+    </div>
+  `);
+  document.getElementById('btn-adopt-confirm').addEventListener('click', async () => {
+    const b = document.getElementById('btn-adopt-confirm');
+    b.disabled = true; b.textContent = '⏳ Creazione su Supabase...';
+    try {
+      const created = await api('create_company', {
+        ragione_sociale: document.getElementById('ad-nome').value,
+        settore: document.getElementById('ad-sett').value,
+        paese: (document.getElementById('ad-paese').value || 'IT').toUpperCase(),
+        saldo_iniziale: Number(document.getElementById('ad-saldo').value) || 25000
+      });
+      const azId = created.azienda.id;
+      const items = [
+        { titolo: document.getElementById('ad-p1-t').value, prezzo: Number(document.getElementById('ad-p1-p').value), iva: Number(document.getElementById('ad-p1-i').value), cat: p1.categoria, um: p1.unita_misura },
+        { titolo: document.getElementById('ad-p2-t').value, prezzo: Number(document.getElementById('ad-p2-p').value), iva: Number(document.getElementById('ad-p2-i').value), cat: p2.categoria, um: p2.unita_misura }
+      ];
+      for (const it of items) {
+        if (it.titolo && it.prezzo > 0) {
+          await api('add_product', {
+            azienda_id: azId,
+            titolo: it.titolo,
+            categoria: it.cat || 'AGROALIMENTARE',
+            prezzo_netto: it.prezzo,
+            aliquota_iva: [0, 4, 10, 22].includes(it.iva) ? it.iva : 10,
+            unita_misura: it.um || 'pz'
+          });
+        }
+      }
+      state.activeAziendaId = azId;
+      closeModal();
+      showToast(`🚀 ${created.azienda.ragione_sociale} creata con 2 prodotti nel Marketplace (SDI ${created.azienda.codice_sdi})!`);
+      await loadWorkspace();
+      activateMainTab('market');
+    } catch (err) {
+      showToast('❌ ' + err.message);
+      b.disabled = false; b.textContent = '✅ Approva, Crea Azienda & Pubblica Listino';
+    }
+  });
+};
+
+window.downloadBusinessPlanDoc = function downloadBusinessPlanDoc(idx) {
+  const idea = lastAgentReport?.idee?.[idx];
+  if (!idea) return;
+  const s = lastAgentReport.stats || {};
+  const today = new Date().toLocaleDateString('it-IT');
+  const safe = String(idea.ragione_sociale || 'BusinessPlan').replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 45);
+  const html = `<!DOCTYPE html><html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" lang="it"><head><meta charset="UTF-8" /><style>body{font-family:Georgia,serif;color:#111827;line-height:1.55;margin:24px;}h1{color:#1e3a8a;border-bottom:2px solid #1e3a8a;padding-bottom:6px;}h2{color:#0f766e;margin-top:16px;}table{width:100%;border-collapse:collapse;margin:8px 0;}th,td{border:1px solid #333;padding:6px 9px;text-align:left;}th{background:#e2e8f0;}</style></head><body>
+    <h1>BUSINESS PLAN SIMULATO — ${esc(idea.ragione_sociale)}</h1>
+    <p><strong>Classe:</strong> ${esc(lastAgentReport.codice_classe)} · <strong>Team/Studente:</strong> ${esc(state.codiceStudente)} · <strong>Data:</strong> ${today}<br/>
+    <strong>Idea Imprenditoriale:</strong> ${esc(idea.titolo)} · <strong>Forma Giuridica:</strong> ${esc(idea.forma_giuridica)} · <strong>Capitale Iniziale:</strong> ${fmtEur(idea.capitale_suggerito)}</p>
+    <h2>1. Analisi di Mercato (Dati Reali Salento SimulaMarket)</h2>
+    <p>${esc(lastAgentReport.sintesi_mercato)}<br/><strong>Perché questa idea è vincente:</strong> ${esc(idea.perche_vince)}</p>
+    <ul>${(s.market_gaps || []).map((g) => `<li>${esc(g)}</li>`).join('')}</ul>
+    <h2>2. Mini Business Model Canvas</h2>
+    <table><tr><th>Segmenti Clientela</th><td>${esc(idea.canvas.target)}</td></tr><tr><th>Proposta di Valore</th><td>${esc(idea.canvas.valore)}</td></tr><tr><th>Canali</th><td>${esc(idea.canvas.canali)}</td></tr><tr><th>Flussi di Ricavo</th><td>${esc(idea.canvas.ricavi)}</td></tr></table>
+    <h2>3. Analisi SWOT</h2>
+    <table><tr><th>Punti di Forza (S)</th><td>${esc(idea.swot.s)}</td></tr><tr><th>Debolezze (W)</th><td>${esc(idea.swot.w)}</td></tr><tr><th>Opportunità (O)</th><td>${esc(idea.swot.o)}</td></tr><tr><th>Minacce (T)</th><td>${esc(idea.swot.t)}</td></tr></table>
+    <h2>4. Break-Even Point (Punto di Pareggio)</h2>
+    <p>Costi Fissi Annui: <strong>${fmtEur(idea.bep.costi_fissi_annui)}</strong> · Prezzo Medio Unitario: <strong>${fmtEur(idea.bep.prezzo_medio)}</strong> · Costo Variabile Unitario: <strong>${fmtEur(idea.bep.costo_variabile)}</strong> · Margine di Contribuzione: <strong>${fmtEur(idea.bep.margine_contribuzione)}</strong><br/>
+    <strong>Quantità di Pareggio (BEP): ${idea.bep.qta_pareggio} unità · Fatturato di Pareggio: ${fmtEur(idea.bep.fatturato_pareggio)}</strong></p>
+    <h2>5. Listino Iniziale (Aliquote IVA D.P.R. 633/1972)</h2>
+    <table><thead><tr><th>Prodotto / Servizio</th><th>Categoria</th><th>Prezzo Netto</th><th>IVA %</th></tr></thead><tbody>${(idea.prodotti_pronti || []).map((p) => `<tr><td>${esc(p.titolo)}</td><td>${esc(p.categoria)}</td><td>${fmtEur(p.prezzo_netto)}</td><td>${p.aliquota_iva}%</td></tr>`).join('')}</tbody></table>
+  </body></html>`;
+  const blob = new Blob(['\ufeff' + html], { type: 'application/msword;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = `BusinessPlan_${safe}.doc`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+};
+
+document.getElementById('btn-run-agent')?.addEventListener('click', runBusinessPlannerAgent);
+
 // INIT
 document.getElementById('inp-classe').value = state.codiceClasse;
 document.getElementById('inp-studente').value = state.codiceStudente;
 (async () => {
+  const params = new URLSearchParams(window.location.search);
+  const focusParam = params.get('focus');
+  if (focusParam && document.getElementById('ag-focus')) {
+    const valid = ['all', 'agrihub', 'turismo', 'servizi', 'export'];
+    if (valid.includes(focusParam.toLowerCase())) document.getElementById('ag-focus').value = focusParam.toLowerCase();
+  }
   const ok = await checkHealth();
   if (ok) await loadWorkspace();
+  if (params.get('tab') === 'agent') {
+    activateMainTab('agent');
+    if (ok) runBusinessPlannerAgent();
+  }
 })();

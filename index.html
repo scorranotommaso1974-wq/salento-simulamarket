@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Salento SimulaMarket &amp; BancaScuola — Mercato B2B, SDI, Corrispettivi &amp; Home Banking</title>
   <meta name="theme-color" content="#0f294a" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=1.4" />
 </head>
 <body>
   <header class="topbar no-print">
@@ -74,12 +74,13 @@
       </div>
     </section>
 
-    <!-- NAVIGAZIONE 4 AMBIENTI -->
+    <!-- NAVIGAZIONE 5 AMBIENTI -->
     <div class="tabs no-print">
       <button class="tab-btn active" data-tab="market" data-i18n="tab_market">🏪 1. Marketplace B2B &amp; UE</button>
       <button class="tab-btn" data-tab="sdi" data-i18n="tab_sdi">📡 2. Cassetto SDI &amp; Corrispettivi RT</button>
       <button class="tab-btn" data-tab="bank" data-i18n="tab_bank">🏦 3. BancaScuola (Home Banking)</button>
       <button class="tab-btn" data-tab="teacher" data-i18n="tab_teacher">🎓 4. Console Docente</button>
+      <button class="tab-btn" data-tab="agent" style="border-color:#6366f1;color:#3730a3;">🤖 5. Agente Business Planner</button>
     </div>
 
     <!-- ================================================================ -->
@@ -369,6 +370,52 @@
         </div>
       </div>
     </section>
+
+    <!-- ================================================================ -->
+    <!-- TAB 5: AGENTE IA MARKET INTELLIGENCE & BUSINESS PLANNER          -->
+    <!-- ================================================================ -->
+    <section id="tab-agent" class="hidden">
+      <div class="card" style="border-left:4px solid #4f46e5;">
+        <div class="card-header">
+          <div>
+            <h2 class="card-title">🤖 Agente IA · Market Intelligence &amp; Business Planner (SimulaMarket + Agri-Hub)</h2>
+            <p class="card-sub">Analizza in tempo reale i dati del microsistema economico della tua classe, individua i <strong>vuoti di mercato</strong> e le <strong>cultivar storiche Agri-Hub</strong> non ancora valorizzate, e costruisce 3 Business Idea con Canvas, SWOT e Break-Even Point. <em>(Human-in-the-Loop: l'Agente propone, tu decidi e approvi!)</em></p>
+          </div>
+          <a href="https://agrihub-pilota.vercel.app/" target="_blank" rel="noopener" class="btn btn-outline btn-sm">🌿 Apri Agri-Hub Pilota ↗</a>
+        </div>
+
+        <div id="agent-radar" style="background:var(--soft);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+          <div style="font-size:0.86rem;color:var(--muted);">📊 Clicca <strong>Analizza Mercato &amp; Genera Business Idea</strong> per far ispezionare all'Agente IA le aziende, il catalogo, le fatture SDI e i corrispettivi reali della classe attiva.</div>
+        </div>
+
+        <div class="grid-4" style="align-items:end;background:#eef2ff;border:1.5px solid #c7d2fe;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+          <div class="field" style="margin:0;">
+            <label for="ag-focus">🎯 Area Strategica / Filiera</label>
+            <select id="ag-focus">
+              <option value="all">🔍 Tutti i vuoti di mercato della classe</option>
+              <option value="agrihub">🌾 Cultivar Storiche &amp; Agri-Hub Pilota</option>
+              <option value="turismo">🏨 Ospitalità, Ristorazione &amp; Turismo Quiete</option>
+              <option value="servizi">📦 Logistica Green, Packaging &amp; Servizi B2B</option>
+              <option value="export">🇪🇺 Export Intra-UE &amp; Partner Erasmus+</option>
+            </select>
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="ag-budget">💶 Budget / Capitale Iniziale (€)</label>
+            <input id="ag-budget" type="number" min="10000" max="200000" step="5000" value="25000" />
+          </div>
+          <div class="field" style="margin:0;">
+            <label for="ag-note">💡 Idea o passione del team (facoltativa)</label>
+            <input id="ag-note" type="text" placeholder="Es. conserve bio, tour inclusivi, packaging..." maxlength="220" />
+          </div>
+          <div>
+            <button id="btn-run-agent" class="btn btn-primary" style="width:100%;background:#4f46e5;">🚀 Analizza Mercato &amp; Genera 3 Idee</button>
+          </div>
+        </div>
+
+        <div id="agent-status" class="banner hidden" style="margin-bottom:12px;"></div>
+        <div id="agent-results"></div>
+      </div>
+    </section>
   </main>
 
   <!-- MODALE DINAMICA (NUOVA AZIENDA / ORDINE / XML FATTURAPA) -->
@@ -377,6 +424,6 @@
   </div>
   <div id="toast" class="toast hidden"></div>
 
-  <script src="/app.js"></script>
+  <script src="/app.js?v=1.4"></script>
 </body>
 </html>
